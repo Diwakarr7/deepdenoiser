@@ -1,3 +1,5 @@
+import { EQ_FREQUENCIES, FLAT_EQ } from "@/src/scripts/equalizer";
+import CustomSlider from "@/src/components/customSlider";
 import AdvanceSettings from "@/src/components/advanceSettings";
 import ModelSelector from "@/src/components/ModelSelector";
 import AudioPlayer from "@/src/components/audioPlayer";
@@ -67,6 +69,7 @@ export default function ProcessScreen() {
   const [listenOriginal, setListenOriginal] = useState(false);
   const [eta, setEta] = useState<string | null>(null);
   const [processingTime, setProcessingTime] = useState(0);
+  const [equalizer, setEqualizer] = useState<number[]>([...FLAT_EQ]);
   const [strength, setStrength] = useState(DEFAULT_STRENGTH);
   const [silenceTrim, setSilenceTrim] =
     useState<SilenceTrimSettings>(DEFAULT_SILENCE_TRIM);
@@ -147,7 +150,7 @@ export default function ProcessScreen() {
     setDenoisedFile(null);
     setListenOriginal(false);
     try {
-      const result = await processRecording(originalFile, filename, { selectedModelId, strength, silenceTrim, normalize }, { onProgress: setProgress, onStage: setProgressText, onEta: setEta });
+      const result = await processRecording(originalFile, filename, { selectedModelId, strength, silenceTrim, normalize, equalizer }, { onProgress: setProgress, onStage: setProgressText, onEta: setEta });
       setDenoisedFile(result.file);
       setProcessingTime(result.seconds);
     } catch (err) {
@@ -250,6 +253,13 @@ export default function ProcessScreen() {
           onSilenceTrimChange={setSilenceTrim}
           showSilenceTrim={!isFileTypeVideo}
         />
+
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Five-band equalizer · dB</Text>
+          {EQ_FREQUENCIES.map((frequency, i) => <CustomSlider key={frequency} label={`${frequency} Hz`} value={equalizer[i]} min={-12} max={12} decimalPlaces={0} onValueChange={value => { if (!denoising) setEqualizer(previous => previous.map((gain, index) => index === i ? value : gain)); }}/>) }
+          <TouchableOpacity disabled={denoising} onPress={() => setEqualizer([...FLAT_EQ])}><Text style={{color: theme.COLORS.primary, padding: 12}}>Reset EQ</Text></TouchableOpacity>
+          <Text style={{color: theme.COLORS.subtext}}>Bands above the selected model’s usable bandwidth are skipped.</Text>
+        </View>
 
         {denoising && (
           <View style={[theme.Styles.card, styles.progressCard]}>
