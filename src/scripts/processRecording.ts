@@ -17,6 +17,7 @@ export interface ProcessingCallbacks {
   onProgress?: (value: number) => void;
   onStage?: (value: string) => void;
   onEta?: (value: string | null) => void;
+  signal?: AbortSignal;
 }
 const AV_SYNC_CACHE_TAG = ":avsync5-strength";
 const PCM_CHUNK_SECONDS = 2;
@@ -25,6 +26,14 @@ function timeHandler(seconds: number) {
   return h ? `${h}h:${m}m:${sec}s` : m ? `${m}m:${sec}s` : `${sec}s`;
 }
 export async function processRecording(originalFile: fs.File, filename: string, options: ProcessingOptions, callbacks: ProcessingCallbacks = {}): Promise<{file: fs.File; seconds: number}> {
+    const checkCancelled = () => {
+      if (callbacks.signal?.aborted) {
+        const error = new Error("Processing cancelled");
+        error.name = "AbortError";
+        throw error;
+      }
+    };
+    checkCancelled();
     const { selectedModelId, strength, silenceTrim, normalize } = options;
     const isFileTypeVideo = isVideoFile(filename, originalFile.type);
     const setProgress = callbacks.onProgress ?? (() => {});
@@ -55,6 +64,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
       console.warn("Denoise cache lookup failed, proceeding fresh:", err);
     }
 
+    checkCancelled();
     setProgress(0);
     setProgressText("Initializing...");
     setEta(null);
@@ -62,6 +72,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
     // finally block below, so leaving the app mid-denoise keeps the JS thread
     // alive until the output is cached and written.
     let releaseBackground: BackgroundRelease | null = null;
+    const temporary: fs.File[] = [];
     try {
       releaseBackground = await acquireBackgroundProcessing();
       const startTime = Date.now();
@@ -94,6 +105,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
           console.warn("Failed to store decoded PCM cache:", err);
         }
       }
+      checkCancelled();
       const totalSamples = pcmFile.size / 2;
 
       let globalGain = 1.0;
@@ -106,6 +118,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
           pcmFile,
           sampleRate * PCM_CHUNK_SECONDS,
           async (chunk, inputSamples) => {
+            checkCancelled();
             for (let i = 0; i < chunk.length; i++) {
               const val = chunk[i];
               sumSquares += val * val;
@@ -176,6 +189,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
           stagePcmPath("stage_dn").replace(".pcm", ".f32"),
         );
 
+        temporary.push(new fs.File(denoisedPcmFile.uri));
         // Recurrent models need real input silence to absorb their delay;
         // a streaming STFT carries its own leading zeros in the output.
         let inputBuffer: Float32Array = new Float32Array(
@@ -195,6 +209,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
           pcmFile,
           samplesPerChunk,
           async (chunk, inputSamples) => {
+            checkCancelled();
             if (gainPending) {
               for (let i = 0; i < chunk.length; i++) chunk[i] *= globalGain;
             }
@@ -247,6 +262,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
 
         // Always flush, even with no carry-over: a one-hop-delayed model still
         // owes the last hop's output before the PCM file is complete.
+        checkCancelled();
         const finalStep = await engine.denoiseFinal(inputBuffer, { strength });
         let finalFrame = finalStep.pcm;
         if (outputSamplesSkipped < alignmentDelay) {
@@ -267,6 +283,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
       }
 
       setEta(null);
+      checkCancelled();
       setProgressText("Finalizing media...");
 
       const originalBase = filename.split(".").slice(0, -1).join(".");
@@ -309,6 +326,8 @@ export async function processRecording(originalFile: fs.File, filename: string, 
           }
         }
       }
+      temporary.push(new fs.File(wavResult.file.uri));
+      checkCancelled();
       let outputFile: fs.File;
       if (isFileTypeVideo) {
         // Mux against the cache temp WAV, then discard it — only the final MP4
@@ -352,6 +371,9 @@ export async function processRecording(originalFile: fs.File, filename: string, 
       });
       return {file: outputFile, seconds: duration};
     } finally {
+      for (const file of temporary) {
+        try { if (file.exists) file.delete(); } catch { /* temporary cleanup */ }
+      }
       await releaseBackground?.();
       setProgressText("");
       setEta(null);
