@@ -431,12 +431,25 @@ export default function SettingsSidebar({ visible, onClose }: SettingsSidebarPro
                   </Text>
                   <Text style={styles.folderHint}>
                     {saveDirectoryName
-                      ? "Sorted into Original and Denoised subfolders"
+                      ? settings.exportFolderLayout === "organized" ? "Sorted into Original and Denoised subfolders" : "All exports saved directly in this folder"
                       : "Default Music and Movies folders"}
                   </Text>
                 </View>
               </View>
 
+              {saveDirectoryName && (
+                <View style={styles.chipsRow}>
+                  {(["single", "organized"] as const).map(layout => (
+                    <TouchableOpacity key={layout}
+                      style={[styles.choiceChip, settings.exportFolderLayout === layout && styles.choiceChipActive]}
+                      onPress={async () => setSettings(await updateSettings({ exportFolderLayout: layout }))}>
+                      <Text style={[styles.choiceChipText, settings.exportFolderLayout === layout && styles.choiceChipTextActive]}>
+                        {layout === "single" ? "Single folder" : "Organized folders"}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
               <View style={styles.folderBtnRow}>
                 <TouchableOpacity
                   style={styles.folderSelectBtn}
