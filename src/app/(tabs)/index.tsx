@@ -213,6 +213,16 @@ export default function HomeScreen() {
     }
   };
 
+  // Queue removal is deliberately non-destructive: originals and completed
+  // outputs remain in the library and can be selected again later.
+  const removeFromQueue = (uris: readonly string[]) => {
+    if (batchLock.current || singleLock.current || exportLock.current) return;
+    const removed = new Set(uris);
+    setSelectedUris(previous => previous.filter(uri => !removed.has(uri)));
+    setBatchPreview(previous => previous && removed.has(previous.uri) ? null : previous);
+    setExportSummary("");
+  };
+
   const runBatch = async () => {
     if (batchLock.current || exportLock.current || !selectedUris.length) return;
     batchLock.current = true;
@@ -387,7 +397,11 @@ export default function HomeScreen() {
             <View style={styles.actionGroup}>
               <Text style={styles.appTitle}>Batch denoise · {selectedUris.length} selected</Text>
               <TouchableOpacity disabled={batchRunning || exporting || singleRunning} style={styles.card} onPress={() => setSelectedUris(library.map(item => item.uri))}><Text style={styles.cardTitle}>Select all recordings</Text></TouchableOpacity>
-              <TouchableOpacity disabled={batchRunning || exporting || singleRunning} style={styles.card} onPress={() => setSelectedUris([])}><Text style={styles.cardTitle}>Clear selection</Text></TouchableOpacity>
+              <TouchableOpacity disabled={batchRunning || exporting || singleRunning || !selectedUris.length} style={[styles.card, {opacity: !selectedUris.length ? 0.45 : 1}]} accessibilityRole="button" accessibilityLabel={`Remove ${selectedUris.length} recordings from batch queue`} onPress={() => removeFromQueue(selectedUris)}>
+                <Feather name="trash-2" size={20} color={theme.COLORS.primary}/>
+                <Text style={styles.cardTitle}>Remove selected from queue ({selectedUris.length})</Text>
+              </TouchableOpacity>
+              <Text style={styles.cardSubtitle}>Removing from the queue keeps your original and cleaned recordings in the library.</Text>
               <Text style={styles.cardSubtitle}>Engine: {batchAuto ? "AI Auto" : getModel(settings?.selectedModel).name}. Files are processed one at a time.</Text>
               <TouchableOpacity disabled={batchRunning || exporting || singleRunning} style={styles.card} onPress={() => setBatchAuto(value => !value)}><Text style={styles.cardTitle}>AI Auto · {batchAuto ? "On" : "Off"}</Text></TouchableOpacity>
               {!batchAuto && <TouchableOpacity disabled={batchRunning || exporting || singleRunning} style={styles.card} onPress={() => setShowModels(true)}><Text style={styles.cardTitle}>Choose model</Text></TouchableOpacity>}
@@ -400,7 +414,12 @@ export default function HomeScreen() {
               {library.filter(item => selectedUris.includes(item.uri)).map(item => {
                 const result = batchResults[item.uri];
                 return <View key={item.uri} style={styles.configCard}>
-                  <Text style={styles.cardTitle}>{item.name}</Text>
+                  <View style={{flexDirection: "row", alignItems: "center", gap: 10}}>
+                    <Text style={[styles.cardTitle, {flex: 1}]} numberOfLines={1}>{item.name}</Text>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove ${item.name} from queue`} disabled={batchRunning || exporting || singleRunning} onPress={() => removeFromQueue([item.uri])} style={{padding: 10, opacity: batchRunning || exporting || singleRunning ? 0.35 : 1}}>
+                      <Feather name="trash-2" size={20} color={theme.COLORS.primary}/>
+                    </TouchableOpacity>
+                  </View>
                   <Text style={styles.cardSubtitle}>{result ? result.status + " · " + result.progress + "%" : "Queued"}</Text>
                   {!batchRunning && <View style={{gap: 10}}>
                     <View style={{flexDirection: "row", gap: 8}}>
