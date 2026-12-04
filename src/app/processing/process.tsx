@@ -91,6 +91,8 @@ export default function ProcessScreen() {
     useState(false);
   const [isDonationModalVisible, setIsDonationModalVisible] = useState(false);
   // Model chosen in Settings; both screens read the same persisted value.
+  const [autoMode, setAutoMode] = useState(true);
+  const [actualModel, setActualModel] = useState<ModelId | null>(null);
   const [selectedModelId, setSelectedModelId] = useState<ModelId>(DEFAULT_MODEL_ID);
   const { colorScheme } = useTheme();
   const styles = useStyles(makeStyles);
@@ -150,9 +152,10 @@ export default function ProcessScreen() {
     if (!originalFile || denoising) return;
     setDenoising(true);
     setDenoisedFile(null);
+    setActualModel(null);
     setListenOriginal(false);
     try {
-      const result = await processRecording(originalFile, filename, { selectedModelId, strength, silenceTrim, normalize, equalizer, classicalNoiseRms: noiseGate ? Math.pow(10, noiseFloorDb / 20) : undefined }, { onProgress: setProgress, onStage: setProgressText, onEta: setEta });
+      const result = await processRecording(originalFile, filename, { selectedModelId: autoMode ? "auto" : selectedModelId, strength, silenceTrim, normalize, equalizer, classicalNoiseRms: noiseGate ? Math.pow(10, noiseFloorDb / 20) : undefined }, { onProgress: setProgress, onStage: setProgressText, onEta: setEta, onModelSelected: setActualModel });
       setDenoisedFile(result.file);
       setProcessingTime(result.seconds);
     } catch (err) {
@@ -240,11 +243,17 @@ export default function ProcessScreen() {
           </View>
         </View>
 
-        <ModelSelector
+        <TouchableOpacity style={styles.sectionCard} disabled={denoising} accessibilityRole="switch" accessibilityState={{checked: autoMode}} onPress={() => setAutoMode(value => !value)}>
+          <Text style={{color: theme.COLORS.text, fontWeight: "700"}}>AI Auto · {autoMode ? "On" : "Off"}</Text>
+          <Text style={{color: theme.COLORS.subtext}}>Automatically choose an installed engine based on source sample rate.</Text>
+          {actualModel && <Text style={{color: theme.COLORS.primary}}>Engine used: {MODELS[actualModel].name}</Text>}
+        </TouchableOpacity>
+        {!autoMode && (        <ModelSelector
           value={selectedModelId}
           onChange={setSelectedModelId}
           disabled={denoising}
         />
+)}
 
         <View style={styles.sectionCard}>
           <TouchableOpacity disabled={denoising} onPress={() => setNoiseGate(value => !value)} accessibilityRole="switch" accessibilityState={{checked: noiseGate}}>
