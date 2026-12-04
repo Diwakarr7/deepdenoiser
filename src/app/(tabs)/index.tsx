@@ -65,6 +65,7 @@ export default function HomeScreen() {
   const stopBatch = useRef(false);
   const batchAbort = useRef<AbortController | null>(null);
   const [batchResults, setBatchResults] = useState<Record<string, {status: string; progress: number; output?: fs.File}>>({});
+  const [batchAuto, setBatchAuto] = useState(true);
   const [batchStrength, setBatchStrength] = useState(100);
   const [showModels, setShowModels] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -214,7 +215,7 @@ export default function HomeScreen() {
     try {
       const current = await getSettings();
       const model = getModel(current.selectedModel);
-      if (!(await isModelAvailable(model.id))) throw new Error("Download the selected AI model before processing.");
+      if (!batchAuto && !(await isModelAvailable(model.id))) throw new Error("Download the selected AI model before processing.");
       for (const item of library.filter(recording => selectedUris.includes(recording.uri))) {
         if (stopBatch.current) break;
         setBatchResults(previous => ({...previous, [item.uri]: {status: "Starting", progress: 0}}));
@@ -222,11 +223,11 @@ export default function HomeScreen() {
           setBatchResults(previous => ({...previous, [item.uri]: {...previous[item.uri], ...change}}));
         try {
           const result = await processRecording(new fs.File(item.uri), item.name, {
-            selectedModelId: model.id, strength: batchStrength,
+            selectedModelId: batchAuto ? "auto" : model.id, strength: batchStrength,
             silenceTrim: DEFAULT_SILENCE_TRIM,
             normalize: {toggle: false, targetRMS: -14, maxPeakDb: -1},
           }, {signal: controller.signal, onProgress: progress => update({progress}), onStage: status => { if (status) update({status}); }});
-          setBatchResults(previous => ({...previous, [item.uri]: {status: "Cleaned", progress: 100, output: result.file}}));
+          setBatchResults(previous => ({...previous, [item.uri]: {status: "Cleaned · " + getModel(result.modelId).name, progress: 100, output: result.file}}));
         } catch (err) {
           update({status: controller.signal.aborted ? "Cancelled" : err instanceof Error ? err.message : String(err)});
           if (controller.signal.aborted) break;
@@ -356,8 +357,9 @@ export default function HomeScreen() {
               <Text style={styles.appTitle}>Batch denoise · {selectedUris.length} selected</Text>
               <TouchableOpacity disabled={batchRunning || exporting} style={styles.card} onPress={() => setSelectedUris(library.map(item => item.uri))}><Text style={styles.cardTitle}>Select all recordings</Text></TouchableOpacity>
               <TouchableOpacity disabled={batchRunning || exporting} style={styles.card} onPress={() => setSelectedUris([])}><Text style={styles.cardTitle}>Clear selection</Text></TouchableOpacity>
-              <Text style={styles.cardSubtitle}>Engine: {getModel(settings?.selectedModel).name}. Files are processed one at a time.</Text>
-              <TouchableOpacity disabled={batchRunning || exporting} style={styles.card} onPress={() => setShowModels(true)}><Text style={styles.cardTitle}>Choose model</Text></TouchableOpacity>
+              <Text style={styles.cardSubtitle}>Engine: {batchAuto ? "AI Auto" : getModel(settings?.selectedModel).name}. Files are processed one at a time.</Text>
+              <TouchableOpacity disabled={batchRunning || exporting} style={styles.card} onPress={() => setBatchAuto(value => !value)}><Text style={styles.cardTitle}>AI Auto · {batchAuto ? "On" : "Off"}</Text></TouchableOpacity>
+              {!batchAuto && <TouchableOpacity disabled={batchRunning || exporting} style={styles.card} onPress={() => setShowModels(true)}><Text style={styles.cardTitle}>Choose model</Text></TouchableOpacity>}
               <View style={{flexDirection: "row", gap: 8}}>{[25, 50, 100].map(value => <TouchableOpacity key={value} disabled={batchRunning || exporting} onPress={() => setBatchStrength(value)} style={[styles.engineCard, {flex: 1, borderColor: value === batchStrength ? theme.COLORS.primary : theme.COLORS.border}]}><Text style={styles.cardTitle}>{value === 25 ? "Weak" : value === 50 ? "Medium" : "Strong"}</Text></TouchableOpacity>)}</View>
               <TouchableOpacity disabled={batchRunning || exporting || !selectedUris.length} style={[styles.proceedButton, {opacity: batchRunning || !selectedUris.length ? 0.5 : 1}]} onPress={() => void runBatch()}><Text style={styles.proceedButtonText}>{batchRunning ? "Processing queue..." : "Denoise selected / retry"}</Text></TouchableOpacity>
               <TouchableOpacity style={styles.card} disabled={batchRunning || exporting || !selectedUris.some(uri => !!batchResults[uri]?.output)} onPress={() => void exportBatch()}><Feather name="download" size={20} color={theme.COLORS.primary}/><Text style={styles.cardTitle}>{exporting ? "Exporting..." : "Export all selected cleaned files"}</Text></TouchableOpacity>
