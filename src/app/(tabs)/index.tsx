@@ -63,6 +63,7 @@ export default function HomeScreen() {
   const exportLock = useRef(false);
   const batchLock = useRef(false);
   const stopBatch = useRef(false);
+  const batchAbort = useRef<AbortController | null>(null);
   const [batchResults, setBatchResults] = useState<Record<string, {status: string; progress: number; output?: fs.File}>>({});
   const [batchStrength, setBatchStrength] = useState(100);
   const [showModels, setShowModels] = useState(false);
@@ -207,6 +208,8 @@ export default function HomeScreen() {
     if (batchLock.current || exportLock.current || !selectedUris.length) return;
     batchLock.current = true;
     stopBatch.current = false;
+    const controller = new AbortController();
+    batchAbort.current = controller;
     setBatchRunning(true);
     try {
       const current = await getSettings();
@@ -222,10 +225,11 @@ export default function HomeScreen() {
             selectedModelId: model.id, strength: batchStrength,
             silenceTrim: DEFAULT_SILENCE_TRIM,
             normalize: {toggle: false, targetRMS: -14, maxPeakDb: -1},
-          }, {onProgress: progress => update({progress}), onStage: status => { if (status) update({status}); }});
+          }, {signal: controller.signal, onProgress: progress => update({progress}), onStage: status => { if (status) update({status}); }});
           setBatchResults(previous => ({...previous, [item.uri]: {status: "Cleaned", progress: 100, output: result.file}}));
         } catch (err) {
-          update({status: err instanceof Error ? err.message : String(err)});
+          update({status: controller.signal.aborted ? "Cancelled" : err instanceof Error ? err.message : String(err)});
+          if (controller.signal.aborted) break;
         }
       }
     } catch (err) {
@@ -233,6 +237,7 @@ export default function HomeScreen() {
       setIsErrorModalVisible(true);
     } finally {
       batchLock.current = false;
+      batchAbort.current = null;
       setBatchRunning(false);
     }
   };
@@ -358,6 +363,7 @@ export default function HomeScreen() {
               <TouchableOpacity style={styles.card} disabled={batchRunning || exporting || !selectedUris.some(uri => !!batchResults[uri]?.output)} onPress={() => void exportBatch()}><Feather name="download" size={20} color={theme.COLORS.primary}/><Text style={styles.cardTitle}>{exporting ? "Exporting..." : "Export all selected cleaned files"}</Text></TouchableOpacity>
               {!!exportSummary && <Text style={styles.cardSubtitle}>{exportSummary}</Text>}
               {batchRunning && <TouchableOpacity style={styles.card} onPress={() => {stopBatch.current = true;}}><Text style={styles.cardTitle}>Stop after current file</Text></TouchableOpacity>}
+              {batchRunning && <TouchableOpacity style={styles.card} onPress={() => {stopBatch.current = true; batchAbort.current?.abort();}}><Text style={styles.cardTitle}>Cancel current processing</Text></TouchableOpacity>}
               {library.filter(item => selectedUris.includes(item.uri)).map(item => {
                 const result = batchResults[item.uri];
                 return <View key={item.uri} style={styles.configCard}>
