@@ -1,7 +1,7 @@
 name: Workstation checks
 on:
   push:
-    branches: [audio-workstation]
+    branches: [audio-workstation, audio-enhancements]
   workflow_dispatch:
 permissions:
   contents: read
