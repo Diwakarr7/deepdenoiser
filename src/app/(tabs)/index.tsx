@@ -56,6 +56,7 @@ export default function HomeScreen() {
   });
   const [search, setSearch] = useState("");
   const [batchMode, setBatchMode] = useState(false);
+  const [batchPreview, setBatchPreview] = useState<{uri: string; original: boolean} | null>(null);
   const [selectedUris, setSelectedUris] = useState<string[]>([]);
   const [batchRunning, setBatchRunning] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -208,6 +209,7 @@ export default function HomeScreen() {
   const runBatch = async () => {
     if (batchLock.current || exportLock.current || !selectedUris.length) return;
     batchLock.current = true;
+    setBatchPreview(null);
     stopBatch.current = false;
     const controller = new AbortController();
     batchAbort.current = controller;
@@ -330,7 +332,7 @@ export default function HomeScreen() {
         <Text style={styles.cardSubtitle}>Share audio or video to DeepDenoiser from any app.</Text>
         <TextInput value={search} onChangeText={setSearch} placeholder="Search recordings" placeholderTextColor={theme.COLORS.subtext} style={{color: theme.COLORS.text, padding: 10, backgroundColor: theme.COLORS.surfaceContainer, borderRadius: 12}} />
         <Text style={styles.cardSubtitle}>{library.length} recordings</Text>
-        <TouchableOpacity disabled={batchRunning || exporting} onPress={() => setBatchMode(value => !value)} style={styles.card}>
+        <TouchableOpacity disabled={batchRunning || exporting} onPress={() => {setBatchPreview(null); setBatchMode(value => !value);}} style={styles.card}>
           <Feather name="layers" size={18} color={theme.COLORS.primary}/>
           <Text style={styles.cardTitle}>{batchMode ? "Single recording mode" : "Batch mode"}</Text>
         </TouchableOpacity>
@@ -371,6 +373,29 @@ export default function HomeScreen() {
                 return <View key={item.uri} style={styles.configCard}>
                   <Text style={styles.cardTitle}>{item.name}</Text>
                   <Text style={styles.cardSubtitle}>{result ? result.status + " · " + result.progress + "%" : "Queued"}</Text>
+                  {!batchRunning && <View style={{gap: 10}}>
+                    <View style={{flexDirection: "row", gap: 8}}>
+                      {([true, false] as const).map(original => {
+                        const active = batchPreview?.uri === item.uri && batchPreview.original === original;
+                        return <TouchableOpacity key={String(original)}
+                          accessibilityRole="button"
+                          accessibilityState={{selected: active, disabled: !original && !result?.output}}
+                          disabled={!original && !result?.output}
+                          onPress={() => setBatchPreview(active ? null : {uri: item.uri, original})}
+                          style={{flex: 1, padding: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 12, borderWidth: 1, borderColor: active ? theme.COLORS.primary : theme.COLORS.border, backgroundColor: active ? theme.COLORS.primaryContainer : theme.COLORS.surface, opacity: !original && !result?.output ? 0.45 : 1}}>
+                          <Feather name={active ? "headphones" : "play"} size={16} color={active ? theme.COLORS.onPrimaryContainer : theme.COLORS.primary}/>
+                          <Text style={{color: active ? theme.COLORS.onPrimaryContainer : theme.COLORS.text, fontWeight: "600"}}>{original ? "Original" : "Cleaned"}</Text>
+                        </TouchableOpacity>;
+                      })}
+                    </View>
+                    {batchPreview?.uri === item.uri && (() => {
+                      const file = batchPreview.original ? new fs.File(item.uri) : result?.output;
+                      if (!file) return null;
+                      return item.type === "Video"
+                        ? <VideoPlayer key={file.uri} uri={file.uri} name={file.name}/>
+                        : <AudioPlayer key={file.uri} uri={file.uri} name={file.name}/>;
+                    })()}
+                  </View>}
                   {result?.output && !batchRunning && !exporting && <SaveButton file={result.output} label="Save cleaned" style={styles.proceedButton} saveCategory={{kind: "Denoised", media: item.type}} onError={err => {setError(err); setIsErrorModalVisible(true);}}/>}
                 </View>;
               })}
