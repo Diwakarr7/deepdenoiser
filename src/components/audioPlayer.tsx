@@ -2,8 +2,7 @@ import * as theme from "@/src/constants/theme";
 import Feather from "@expo/vector-icons/Feather";
 import { useFocusEffect } from "expo-router";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import { loadWaveform } from "@/src/scripts/waveform";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -35,18 +34,9 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ uri, name }) => {
   const isSeeking = useSharedValue(false);
   const isSeekingRef = useRef(false);
   const styles = useStyles(makeStyles);
-  const [peaks, setPeaks] = useState<number[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    loadWaveform(uri, 64, controller.signal).then(values => {
-      if (!controller.signal.aborted) setPeaks(values);
-    }).catch(error => { if (!controller.signal.aborted) console.warn("Waveform unavailable", error); });
-    return () => controller.abort();
-  }, [uri]);
-
   const handleSeek = useCallback((value: number) => {
     if (player && status.duration > 0) {
-      player.seekTo(value * status.duration);
+      void player.seekTo(Math.max(0, Math.min(1, value)) * status.duration);
     }
   }, [player, status.duration]);
 
@@ -83,6 +73,14 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ uri, name }) => {
       runOnJS(syncSeekingToRef)(false);
       runOnJS(handleSeek)(progress.value);
     });
+  const tap = Gesture.Tap().onEnd((event, success) => {
+    if (success && trackWidth.value > 0) {
+      const fraction = Math.max(0, Math.min(1, event.x / trackWidth.value));
+      progress.value = fraction;
+      runOnJS(handleSeek)(fraction);
+    }
+  });
+  const seekGesture = Gesture.Race(pan, tap);
   /* eslint-enable react-hooks/refs */
 
   /* eslint-disable react-hooks/exhaustive-deps -- progress is a stable Reanimated shared value */
@@ -160,12 +158,11 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ uri, name }) => {
             <Text style={styles.timeText}>{formatTime(status.duration)}</Text>
           </View>
 
-          <GestureDetector gesture={pan}>
+          <GestureDetector gesture={seekGesture}>
             <View 
               style={styles.trackContainer}
               onLayout={(e) => { trackWidth.value = e.nativeEvent.layout.width; }}
             >
-              {peaks.length > 0 && <View pointerEvents="none" style={{flexDirection: "row", alignItems: "center", height: 52, gap: 2}}>{peaks.map((peak, i) => <View key={i} style={{flex: 1, borderRadius: 2, height: Math.max(2, peak * 50), backgroundColor: i / peaks.length <= status.currentTime / Math.max(status.duration, 0.001) ? theme.COLORS.primary : theme.COLORS.subtext}}/>)}</View>}
               <View style={styles.track}>
                 <Animated.View style={[styles.progressFill, animatedProgressStyle]} />
               </View>
@@ -228,7 +225,7 @@ const makeStyles = () => StyleSheet.create({
     letterSpacing: 0.5,
   },
   trackContainer: {
-    minHeight: 64,
+    height: 24,
     justifyContent: 'center',
   },
   track: {
