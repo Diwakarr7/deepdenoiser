@@ -55,9 +55,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   mp3Bitrate: 128,
   m4aBitrate: 192,
   videoExportFormat: "original",
-  useSystemTheme: true,
-  themePalette: "cyan",
-  themeMode: "system",
+  useSystemTheme: false,
+  themePalette: "emerald",
+  themeMode: "dark",
 };
 
 export async function getSettings(): Promise<AppSettings> {
