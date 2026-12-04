@@ -1,0 +1,19 @@
+name: Workstation checks
+on:
+  push:
+    branches: [audio-workstation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: TypeScript check
+        run: bunx tsc --noEmit
+      - name: Lint
+        if: always()
+        run: bun run lint
