@@ -96,7 +96,7 @@ export default function SaveButton({
       if (uri) {
         Alert.alert(
           "Save folder updated",
-          "New files will be organized into Original/Denoised and Audio/Video folders.",
+          "New exports will use this folder and your selected folder layout.",
         );
       }
     } catch (error) {
