@@ -394,7 +394,9 @@ export class DpdfnetAdapter implements DenoiseEngine {
     this.forwardDft(this.fftInput, this.fftOutput);
     this.spec.set(this.fftOutput);
 
-    const results = await this.session.run(this.feeds);
+    const feeds = this.feeds;
+    if (!feeds) throw new Error("DPDFNet inference feeds are not initialized");
+    const results = await this.session.run(feeds);
 
     const enhanced = results.spec_e?.data as Float32Array | undefined;
     const nextState = results.state_out?.data as Float32Array | undefined;
