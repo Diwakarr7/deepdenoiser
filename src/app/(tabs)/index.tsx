@@ -17,7 +17,8 @@ import * as fs from "expo-file-system";
 import { useRouter } from "expo-router";
 import ModelPicker from "@/src/components/ModelPicker";
 import SettingsSidebar from "@/src/components/SettingsSidebar";
-import { getModel } from "@/src/scripts/models/registry";
+import { isModelAvailable, setSelectedModel } from "@/src/scripts/models/storage";
+import { MODEL_IDS, getModel, type ModelId } from "@/src/scripts/models/registry";
 import { useIncomingShare } from "expo-sharing";
 import { Host, LoadingIndicator } from "@expo/ui/jetpack-compose";
 import React, { useEffect, useRef, useState } from "react";
@@ -173,6 +174,20 @@ export default function HomeScreen() {
     }
   };
 
+  const chooseEngine = async (id: ModelId) => {
+    try {
+      if (!(await isModelAvailable(id))) {
+        setShowModels(true);
+        return;
+      }
+      await setSelectedModel(id);
+      await refreshState();
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error(String(err)));
+      setIsErrorModalVisible(true);
+    }
+  };
+
   const handleProceed = () => {
     if (!tempFile) return;
     router.push({
@@ -298,13 +313,24 @@ export default function HomeScreen() {
               </View>
               <View style={styles.configCard}>
                 <Text style={styles.configHeaderTitle}>AI enhancement</Text>
+                <View style={{flexDirection: "row", flexWrap: "wrap", gap: 8}}>
+                  {MODEL_IDS.map(id => {
+                    const model = getModel(id);
+                    const selected = (settings?.selectedModel ?? "deepfilternet3") === id;
+                    return (
+                      <TouchableOpacity key={id} accessibilityRole="button" accessibilityState={{selected}} disabled={isLoading}
+                        onPress={() => void chooseEngine(id)}
+                        style={[styles.engineCard, {width: width >= 1100 ? "31%" : "47%", borderColor: selected ? theme.COLORS.primary : theme.COLORS.border}]}>
+                        <Feather name={selected ? "check-circle" : "cpu"} size={20} color={theme.COLORS.primary}/>
+                        <Text style={styles.cardTitle}>{model.name}</Text>
+                        <Text style={styles.cardSubtitle}>{model.sampleRate / 1000} kHz · {model.cost}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
                 <TouchableOpacity style={styles.card} onPress={() => setShowModels(true)}>
-                  <Feather name="cpu" size={22} color={theme.COLORS.primary}/>
-                  <View style={styles.cardBody}>
-                    <Text style={styles.cardTitle}>{getModel(settings?.selectedModel ?? "deepfilternet3").name}</Text>
-                    <Text style={styles.cardSubtitle}>Choose or download an on-device AI model</Text>
-                  </View>
-                  <Feather name="chevron-right" size={20} color={theme.COLORS.subtext}/>
+                  <Feather name="download" size={20} color={theme.COLORS.primary}/>
+                  <Text style={styles.cardTitle}>Manage AI models</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.card} onPress={() => setShowSettings(true)}>
                   <Feather name="sliders" size={20} color={theme.COLORS.primary}/>
@@ -402,6 +428,13 @@ const makeStyles = () => StyleSheet.create({
     gap: 14,
     borderWidth: 1,
     borderColor: theme.COLORS.border,
+  },
+  engineCard: {
+    padding: 12,
+    gap: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    backgroundColor: theme.COLORS.surface,
   },
   iconCircle: {
     width: 46,
