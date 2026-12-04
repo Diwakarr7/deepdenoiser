@@ -43,13 +43,13 @@ export async function saveToChosenDirectory(
   file: File,
   category: SaveCategory,
 ): Promise<boolean> {
-  const { saveDirectoryUri } = await getSettings();
+  const { saveDirectoryUri, exportFolderLayout } = await getSettings();
   if (!saveDirectoryUri) return false;
 
   const savedUri = await saveFileToTree(
     file.uri,
     saveDirectoryUri,
-    [category.kind, category.media],
+    exportFolderLayout === "organized" ? [category.kind, category.media] : [],
     file.name,
     mimeForFile(file),
   );
