@@ -20,6 +20,8 @@ import { Host, LoadingIndicator } from "@expo/ui/jetpack-compose";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ScrollView,
+  TextInput,
+  useWindowDimensions,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -33,6 +35,9 @@ const MIME_ALLOWLIST = SUPPORTED_PICKER_MIME_TYPES;
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const [library, setLibrary] = useState<{uri: string; name: string; type: "Audio" | "Video"}[]>([]);
+  const [search, setSearch] = useState("");
   const [tempFile, setTempFile] = useState<{
     uri: string;
     name: string;
@@ -126,17 +131,19 @@ export default function HomeScreen() {
       const result = await DocumentPicker.getDocumentAsync({
         type: MIME_ALLOWLIST,
         copyToCacheDirectory: true,
+        multiple: true,
       });
 
       if (result.canceled) return;
 
       if (result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
+        const added: typeof library = [];
+        for (const asset of result.assets) {
         if (!isSupportedMediaFile(asset.name)) {
           setUnsupportedMessage(
             `${asset.name} is not an audio or video format Android can decode.\n\nSupported: MP3, M4A, WAV, FLAC, Ogg, AAC, AMR, MP4, MOV, 3GP, WebM, MKV, TS, AVI, MPEG.`,
           );
-          return;
+          continue;
         }
         setIsLoading(true);
         const imported = await importToDocuments(asset.uri, asset.name);
@@ -145,11 +152,14 @@ export default function HomeScreen() {
         } catch {
           // ignore
         }
-        setTempFile({
+        added.push({
           uri: imported.uri,
           name: asset.name,
           type: isVideoFile(asset.name, asset.mimeType) ? "Video" : "Audio",
         });
+        }
+        setLibrary(previous => [...previous, ...added]);
+        if (added.length) setTempFile(added[0]);
         setIsLoading(false);
       }
     } catch (err) {
@@ -188,7 +198,13 @@ export default function HomeScreen() {
         <Text style={styles.appTitle}>DeepDenoiser</Text>
       </View>
 
-      <ScrollView
+      <View style={{flex: 1, flexDirection: width >= 800 ? "row" : "column"}}>
+      <View style={{width: width >= 800 ? 300 : "100%", maxHeight: width >= 800 ? undefined : 220, padding: 12, gap: 8}}>
+        <TouchableOpacity style={styles.card} onPress={handleImportFile} disabled={isLoading}><Text style={styles.cardTitle}>+ Import recordings</Text></TouchableOpacity>
+        <TextInput value={search} onChangeText={setSearch} placeholder="Search recordings" placeholderTextColor={theme.COLORS.subtext} style={{color: theme.COLORS.text, padding: 10, backgroundColor: theme.COLORS.surfaceContainer, borderRadius: 12}} />
+        <ScrollView>{library.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map((item, index) => <TouchableOpacity key={`${item.uri}-${index}`} onPress={() => setTempFile(item)} style={[styles.card, {marginBottom: 6, borderColor: tempFile?.uri === item.uri ? theme.COLORS.primary : theme.COLORS.border}]}><Text numberOfLines={1} style={[styles.cardTitle, {flex: 1}]}>{item.name}</Text></TouchableOpacity>)}</ScrollView>
+      </View>
+      <ScrollView style={{flex: 1}}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
@@ -286,6 +302,7 @@ export default function HomeScreen() {
           )}
         </View>
       </ScrollView>
+      </View>
 
       {/* Continue Button when a file is selected */}
       {tempFile && (
