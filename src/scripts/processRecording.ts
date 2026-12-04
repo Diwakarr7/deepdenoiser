@@ -1,3 +1,4 @@
+import { createEqualizer, FLAT_EQ } from "./equalizer";
 import * as fs from "expo-file-system";
 import { acquireBackgroundProcessing, type BackgroundRelease } from "@/src/scripts/backgroundProcessing";
 import { trackAppEvent } from "@/src/scripts/analytics";
@@ -10,6 +11,7 @@ import type { SilenceTrimSettings } from "@/src/scripts/silenceTrim";
 export interface ProcessingOptions {
   selectedModelId: ModelId;
   strength: number;
+  equalizer?: readonly number[];
   silenceTrim: SilenceTrimSettings;
   normalize: {toggle: boolean; targetRMS: number; maxPeakDb: number};
 }
@@ -35,6 +37,8 @@ export async function processRecording(originalFile: fs.File, filename: string, 
     };
     checkCancelled();
     const { selectedModelId, strength, silenceTrim, normalize } = options;
+    const eq = options.equalizer ?? FLAT_EQ;
+    const eqKey = ":eq:" + eq.join(",");
     const isFileTypeVideo = isVideoFile(filename, originalFile.type);
     const setProgress = callbacks.onProgress ?? (() => {});
     const setProgressText = callbacks.onStage ?? (() => {});
@@ -54,7 +58,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
         modelId: selectedModelId,
         normalize,
         silenceTrim: effectiveSilenceTrim,
-      }) + AV_SYNC_CACHE_TAG;
+      }) + AV_SYNC_CACHE_TAG + eqKey;
     try {
       const cached = await lookupCachedOutput(cacheKey);
       if (cached) {
@@ -152,7 +156,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
           strength,
           modelId: selectedModelId,
           normalize,
-        }) + AV_SYNC_CACHE_TAG;
+        }) + AV_SYNC_CACHE_TAG + eqKey;
       let denoisedPcmFile: fs.File;
       let denoisedPcmIsFloat = false;
       // Rate of the denoised PCM. Equals the model's native rate, which is not
@@ -180,6 +184,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
         // be fed 48 kHz audio, and the reverse would silently lose bandwidth.
         const targetRate = engine.sampleRate;
         denoisedRate = targetRate;
+        const applyEQ = createEqualizer(targetRate, eq);
         // Models impose an algorithmic delay; trim it once so the written PCM
         // lines up with the source instead of drifting ahead of the video.
         const alignmentDelay = engine.alignmentDelaySamples;
@@ -237,7 +242,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
             }
 
             if (finalOutputChunk.length > 0) {
-              await writeFloatPCMChunk(denoisedPcmFile, finalOutputChunk, !firstWrite);
+              await writeFloatPCMChunk(denoisedPcmFile, applyEQ(finalOutputChunk), !firstWrite);
               firstWrite = false;
             }
 
@@ -270,7 +275,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
           finalFrame = finalFrame.subarray(skip);
         }
         if (finalFrame.length > 0) {
-          await writeFloatPCMChunk(denoisedPcmFile, finalFrame, !firstWrite);
+          await writeFloatPCMChunk(denoisedPcmFile, applyEQ(finalFrame), !firstWrite);
         }
 
         // Startup latency has already been removed above. Keep the stream head
