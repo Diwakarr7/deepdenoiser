@@ -1,3 +1,6 @@
+import { processRecording } from "@/src/scripts/processRecording";
+import { DEFAULT_SILENCE_TRIM } from "@/src/scripts/silenceTrim";
+import SaveButton from "@/src/components/SaveButton";
 import AudioPlayer from "@/src/components/audioPlayer";
 import ErrorModal from "@/src/components/ErrorModal";
 import VideoPlayer from "@/src/components/videoPlayer";
@@ -50,6 +53,13 @@ export default function HomeScreen() {
     }
   });
   const [search, setSearch] = useState("");
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedUris, setSelectedUris] = useState<string[]>([]);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const batchLock = useRef(false);
+  const stopBatch = useRef(false);
+  const [batchResults, setBatchResults] = useState<Record<string, {status: string; progress: number; output?: fs.File}>>({});
+  const [batchStrength, setBatchStrength] = useState(100);
   const [showModels, setShowModels] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [tempFile, setTempFile] = useState<{
@@ -188,6 +198,40 @@ export default function HomeScreen() {
     }
   };
 
+  const runBatch = async () => {
+    if (batchLock.current || !selectedUris.length) return;
+    batchLock.current = true;
+    stopBatch.current = false;
+    setBatchRunning(true);
+    try {
+      const current = await getSettings();
+      const model = getModel(current.selectedModel);
+      if (!(await isModelAvailable(model.id))) throw new Error("Download the selected AI model before processing.");
+      for (const item of library.filter(recording => selectedUris.includes(recording.uri))) {
+        if (stopBatch.current) break;
+        setBatchResults(previous => ({...previous, [item.uri]: {status: "Starting", progress: 0}}));
+        const update = (change: {status?: string; progress?: number}) =>
+          setBatchResults(previous => ({...previous, [item.uri]: {...previous[item.uri], ...change}}));
+        try {
+          const result = await processRecording(new fs.File(item.uri), item.name, {
+            selectedModelId: model.id, strength: batchStrength,
+            silenceTrim: DEFAULT_SILENCE_TRIM,
+            normalize: {toggle: false, targetRMS: -14, maxPeakDb: -1},
+          }, {onProgress: progress => update({progress}), onStage: status => { if (status) update({status}); }});
+          setBatchResults(previous => ({...previous, [item.uri]: {status: "Cleaned", progress: 100, output: result.file}}));
+        } catch (err) {
+          update({status: err instanceof Error ? err.message : String(err)});
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error(String(err)));
+      setIsErrorModalVisible(true);
+    } finally {
+      batchLock.current = false;
+      setBatchRunning(false);
+    }
+  };
+
   const handleProceed = () => {
     if (!tempFile) return;
     router.push({
@@ -214,24 +258,58 @@ export default function HomeScreen() {
       {/* Clean Top Bar: Title */}
       <View style={styles.topAppBar}>
         <Text style={styles.appTitle}>DeepDenoiser</Text>
-        <TouchableOpacity accessibilityLabel="Settings" onPress={() => setShowSettings(true)}><Feather name="settings" size={24} color={theme.COLORS.text}/></TouchableOpacity>
+        <TouchableOpacity accessibilityLabel="Settings" disabled={batchRunning} onPress={() => setShowSettings(true)}><Feather name="settings" size={24} color={theme.COLORS.text}/></TouchableOpacity>
       </View>
 
       <View style={{flex: 1, flexDirection: width >= 800 ? "row" : "column"}}>
       <View style={{width: width >= 800 ? Math.min(360, width * 0.32) : "100%", maxHeight: width >= 800 ? undefined : 300, padding: 12, gap: 8, borderRightWidth: width >= 800 ? 1 : 0, borderColor: theme.COLORS.border}}>
-        <TouchableOpacity style={styles.card} onPress={handleImportFile} disabled={isLoading}><Text style={styles.cardTitle}>+ Import recordings</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.card} onPress={() => router.push("/recording")}><Feather name="mic" size={18} color={theme.COLORS.primary}/><Text style={styles.cardTitle}>Record audio</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.card} onPress={handleImportFile} disabled={isLoading || batchRunning}><Text style={styles.cardTitle}>+ Import recordings</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.card} disabled={batchRunning} onPress={() => router.push("/recording")}><Feather name="mic" size={18} color={theme.COLORS.primary}/><Text style={styles.cardTitle}>Record audio</Text></TouchableOpacity>
         <Text style={styles.cardSubtitle}>Share audio or video to DeepDenoiser from any app.</Text>
         <TextInput value={search} onChangeText={setSearch} placeholder="Search recordings" placeholderTextColor={theme.COLORS.subtext} style={{color: theme.COLORS.text, padding: 10, backgroundColor: theme.COLORS.surfaceContainer, borderRadius: 12}} />
         <Text style={styles.cardSubtitle}>{library.length} recordings</Text>
-        <ScrollView contentContainerStyle={{paddingBottom: 80}}>{library.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map((item, index) => <TouchableOpacity key={`${item.uri}-${index}`} onPress={() => setTempFile(item)} style={[styles.card, {marginBottom: 6, borderColor: tempFile?.uri === item.uri ? theme.COLORS.primary : theme.COLORS.border}]}><Feather name={item.type === "Video" ? "video" : "headphones"} size={22} color={theme.COLORS.primary}/><View style={{flex: 1, gap: 4}}><Text numberOfLines={1} style={styles.cardTitle}>{item.name}</Text><Text style={styles.cardSubtitle}>{item.type} · Original</Text></View></TouchableOpacity>)}</ScrollView>
+        <TouchableOpacity disabled={batchRunning} onPress={() => setBatchMode(value => !value)} style={styles.card}>
+          <Feather name="layers" size={18} color={theme.COLORS.primary}/>
+          <Text style={styles.cardTitle}>{batchMode ? "Single recording mode" : "Batch mode"}</Text>
+        </TouchableOpacity>
+        <ScrollView contentContainerStyle={{paddingBottom: 80}}>
+          {library.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item => {
+            const selected = batchMode ? selectedUris.includes(item.uri) : tempFile?.uri === item.uri;
+            return <TouchableOpacity key={item.uri} disabled={batchRunning} accessibilityState={{selected}}
+              onPress={() => batchMode ? setSelectedUris(previous => previous.includes(item.uri) ? previous.filter(uri => uri !== item.uri) : [...previous, item.uri]) : setTempFile(item)}
+              style={[styles.card, {marginBottom: 6, borderColor: selected ? theme.COLORS.primary : theme.COLORS.border}]}>
+              <Feather name={batchMode ? selected ? "check-square" : "square" : item.type === "Video" ? "video" : "headphones"} size={22} color={theme.COLORS.primary}/>
+              <View style={{flex: 1, gap: 4}}><Text numberOfLines={1} style={styles.cardTitle}>{item.name}</Text>
+              <Text style={styles.cardSubtitle}>{batchResults[item.uri]?.status || item.type + " · Original"}</Text></View>
+            </TouchableOpacity>;
+          })}
+        </ScrollView>
       </View>
       <ScrollView style={{flex: 1}}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.mainContent}>
-          {!tempFile ? (
+          {batchMode ? (
+            <View style={styles.actionGroup}>
+              <Text style={styles.appTitle}>Batch denoise · {selectedUris.length} selected</Text>
+              <TouchableOpacity disabled={batchRunning} style={styles.card} onPress={() => setSelectedUris(library.map(item => item.uri))}><Text style={styles.cardTitle}>Select all recordings</Text></TouchableOpacity>
+              <TouchableOpacity disabled={batchRunning} style={styles.card} onPress={() => setSelectedUris([])}><Text style={styles.cardTitle}>Clear selection</Text></TouchableOpacity>
+              <Text style={styles.cardSubtitle}>Engine: {getModel(settings?.selectedModel).name}. Files are processed one at a time.</Text>
+              <TouchableOpacity disabled={batchRunning} style={styles.card} onPress={() => setShowModels(true)}><Text style={styles.cardTitle}>Choose model</Text></TouchableOpacity>
+              <View style={{flexDirection: "row", gap: 8}}>{[25, 50, 100].map(value => <TouchableOpacity key={value} disabled={batchRunning} onPress={() => setBatchStrength(value)} style={[styles.engineCard, {flex: 1, borderColor: value === batchStrength ? theme.COLORS.primary : theme.COLORS.border}]}><Text style={styles.cardTitle}>{value === 25 ? "Weak" : value === 50 ? "Medium" : "Strong"}</Text></TouchableOpacity>)}</View>
+              <TouchableOpacity disabled={batchRunning || !selectedUris.length} style={[styles.proceedButton, {opacity: batchRunning || !selectedUris.length ? 0.5 : 1}]} onPress={() => void runBatch()}><Text style={styles.proceedButtonText}>{batchRunning ? "Processing queue..." : "Denoise selected / retry"}</Text></TouchableOpacity>
+              {batchRunning && <TouchableOpacity style={styles.card} onPress={() => {stopBatch.current = true;}}><Text style={styles.cardTitle}>Stop after current file</Text></TouchableOpacity>}
+              {library.filter(item => selectedUris.includes(item.uri)).map(item => {
+                const result = batchResults[item.uri];
+                return <View key={item.uri} style={styles.configCard}>
+                  <Text style={styles.cardTitle}>{item.name}</Text>
+                  <Text style={styles.cardSubtitle}>{result ? result.status + " · " + result.progress + "%" : "Queued"}</Text>
+                  {result?.output && <SaveButton file={result.output} label="Save cleaned" style={styles.proceedButton} saveCategory={{kind: "Denoised", media: item.type}} onError={err => {setError(err); setIsErrorModalVisible(true);}}/>}
+                </View>;
+              })}
+            </View>
+          ) : !tempFile ? (
             <View style={styles.actionGroup}>
               {/* Option 1: Choose File */}
               <TouchableOpacity
@@ -353,7 +431,7 @@ export default function HomeScreen() {
       </View>
 
       {/* Continue Button when a file is selected */}
-      {tempFile && (
+      {tempFile && !batchMode && (
         <View style={styles.bottomBar}>
           <TouchableOpacity
             style={styles.proceedButton}
