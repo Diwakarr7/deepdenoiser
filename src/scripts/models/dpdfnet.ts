@@ -220,7 +220,7 @@ export class DpdfnetAdapter implements DenoiseEngine {
       );
     }
 
-    this.initialState = createInitialState(stateSize);
+    this.initialState = new Float32Array(createInitialState(stateSize));
     this.state = this.initialState.slice();
     this.specTensor = new Tensor("float32", this.spec, [1, 1, BINS, 2]);
     this.stateTensor = new Tensor("float32", this.state, [stateSize]);
@@ -285,7 +285,7 @@ export class DpdfnetAdapter implements DenoiseEngine {
     rest: Float32Array,
     options: DenoiseOptions = {},
   ): Promise<StreamStep> {
-    if (!this.session || !this.specTensor || !this.stateTensor) {
+    if (!this.session || !this.specTensor || !this.stateTensor || !this.feeds) {
       throw new Error("DPDFNet session is not loaded");
     }
 
