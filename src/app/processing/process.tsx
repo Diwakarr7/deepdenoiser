@@ -69,6 +69,8 @@ export default function ProcessScreen() {
   const [listenOriginal, setListenOriginal] = useState(false);
   const [eta, setEta] = useState<string | null>(null);
   const [processingTime, setProcessingTime] = useState(0);
+  const [noiseGate, setNoiseGate] = useState(false);
+  const [noiseFloorDb, setNoiseFloorDb] = useState(-45);
   const [equalizer, setEqualizer] = useState<number[]>([...FLAT_EQ]);
   const [strength, setStrength] = useState(DEFAULT_STRENGTH);
   const [silenceTrim, setSilenceTrim] =
@@ -150,7 +152,7 @@ export default function ProcessScreen() {
     setDenoisedFile(null);
     setListenOriginal(false);
     try {
-      const result = await processRecording(originalFile, filename, { selectedModelId, strength, silenceTrim, normalize, equalizer }, { onProgress: setProgress, onStage: setProgressText, onEta: setEta });
+      const result = await processRecording(originalFile, filename, { selectedModelId, strength, silenceTrim, normalize, equalizer, classicalNoiseRms: noiseGate ? Math.pow(10, noiseFloorDb / 20) : undefined }, { onProgress: setProgress, onStage: setProgressText, onEta: setEta });
       setDenoisedFile(result.file);
       setProcessingTime(result.seconds);
     } catch (err) {
@@ -243,6 +245,14 @@ export default function ProcessScreen() {
           onChange={setSelectedModelId}
           disabled={denoising}
         />
+
+        <View style={styles.sectionCard}>
+          <TouchableOpacity disabled={denoising} onPress={() => setNoiseGate(value => !value)} accessibilityRole="switch" accessibilityState={{checked: noiseGate}}>
+            <Text style={{color: theme.COLORS.text, fontWeight: "700"}}>Classical noise gate · {noiseGate ? "On" : "Off"}</Text>
+          </TouchableOpacity>
+          {noiseGate && <CustomSlider label="Noise floor (dBFS RMS)" value={noiseFloorDb} min={-70} max={-20} decimalPlaces={0} onValueChange={value => {if (!denoising) setNoiseFloorDb(value);}}/>}
+          <Text style={{color: theme.COLORS.subtext}}>Suppresses quiet residual noise after AI processing. Not a voice restoration or spectral subtraction model.</Text>
+        </View>
 
         <AdvanceSettings
           strength={strength}
