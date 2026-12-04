@@ -119,6 +119,10 @@ export default function HomeScreen() {
 
   useEffect(() => {
     cleanupTempCache();
+    try {
+      const dir = new fs.Directory(fs.Paths.document, "imports");
+      if (dir.exists) setLibrary(dir.list().filter((entry): entry is fs.File => entry instanceof fs.File && isSupportedMediaFile(entry.name)).map(entry => ({uri: entry.uri, name: entry.name, type: isVideoFile(entry.name) ? "Video" : "Audio"})));
+    } catch (err) { console.warn("Unable to load recording library", err); }
   }, []);
 
   const handleImportFile = async () => {
@@ -158,7 +162,7 @@ export default function HomeScreen() {
           type: isVideoFile(asset.name, asset.mimeType) ? "Video" : "Audio",
         });
         }
-        setLibrary(previous => [...previous, ...added]);
+        setLibrary(previous => Array.from(new Map([...previous, ...added].map(item => [item.uri, item])).values()));
         if (added.length) setTempFile(added[0]);
         setIsLoading(false);
       }
@@ -199,8 +203,10 @@ export default function HomeScreen() {
       </View>
 
       <View style={{flex: 1, flexDirection: width >= 800 ? "row" : "column"}}>
-      <View style={{width: width >= 800 ? 300 : "100%", maxHeight: width >= 800 ? undefined : 220, padding: 12, gap: 8}}>
+      <View style={{width: width >= 800 ? Math.min(360, width * 0.32) : "100%", maxHeight: width >= 800 ? undefined : 300, padding: 12, gap: 8, borderRightWidth: width >= 800 ? 1 : 0, borderColor: theme.COLORS.border}}>
         <TouchableOpacity style={styles.card} onPress={handleImportFile} disabled={isLoading}><Text style={styles.cardTitle}>+ Import recordings</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.card} onPress={() => router.push("/recording")}><Feather name="mic" size={18} color={theme.COLORS.primary}/><Text style={styles.cardTitle}>Record audio</Text></TouchableOpacity>
+        <Text style={styles.cardSubtitle}>Share audio or video to DeepDenoiser from any app.</Text>
         <TextInput value={search} onChangeText={setSearch} placeholder="Search recordings" placeholderTextColor={theme.COLORS.subtext} style={{color: theme.COLORS.text, padding: 10, backgroundColor: theme.COLORS.surfaceContainer, borderRadius: 12}} />
         <ScrollView>{library.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map((item, index) => <TouchableOpacity key={`${item.uri}-${index}`} onPress={() => setTempFile(item)} style={[styles.card, {marginBottom: 6, borderColor: tempFile?.uri === item.uri ? theme.COLORS.primary : theme.COLORS.border}]}><Text numberOfLines={1} style={[styles.cardTitle, {flex: 1}]}>{item.name}</Text></TouchableOpacity>)}</ScrollView>
       </View>
@@ -273,7 +279,7 @@ export default function HomeScreen() {
           ) : (
             <View style={styles.previewContainer}>
               <View style={styles.previewHeader}>
-                <Text style={styles.previewTitle}>Selected {tempFile.type}</Text>
+                <Text style={styles.previewTitle} numberOfLines={1}>Original · {tempFile.type}</Text>
                 <TouchableOpacity
                   onPress={() => setTempFile(null)}
                   style={styles.changeBtn}
@@ -313,7 +319,7 @@ export default function HomeScreen() {
             disabled={isLoading}
             activeOpacity={0.8}
           >
-            <Text style={styles.proceedButtonText}>Continue to Denoise</Text>
+            <Text style={styles.proceedButtonText}>Denoise</Text>
             <Feather name="arrow-right" size={18} color={theme.COLORS.background} />
           </TouchableOpacity>
         </View>
