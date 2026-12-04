@@ -39,7 +39,15 @@ const MIME_ALLOWLIST = SUPPORTED_PICKER_MIME_TYPES;
 export default function HomeScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const [library, setLibrary] = useState<{uri: string; name: string; type: "Audio" | "Video"}[]>([]);
+  const [library, setLibrary] = useState<{uri: string; name: string; type: "Audio" | "Video"}[]>(() => {
+    try {
+      const dir = new fs.Directory(fs.Paths.document, "imports");
+      return dir.exists ? dir.list().filter((entry): entry is fs.File => entry instanceof fs.File && isSupportedMediaFile(entry.name)).map(entry => ({uri: entry.uri, name: entry.name, type: isVideoFile(entry.name) ? "Video" : "Audio"})) : [];
+    } catch (err) {
+      console.warn("Unable to load recording library", err);
+      return [];
+    }
+  });
   const [search, setSearch] = useState("");
   const [showModels, setShowModels] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -112,10 +120,6 @@ export default function HomeScreen() {
 
   useEffect(() => {
     cleanupTempCache();
-    try {
-      const dir = new fs.Directory(fs.Paths.document, "imports");
-      if (dir.exists) setLibrary(dir.list().filter((entry): entry is fs.File => entry instanceof fs.File && isSupportedMediaFile(entry.name)).map(entry => ({uri: entry.uri, name: entry.name, type: isVideoFile(entry.name) ? "Video" : "Audio"})));
-    } catch (err) { console.warn("Unable to load recording library", err); }
   }, []);
 
   const handleImportFile = async () => {
