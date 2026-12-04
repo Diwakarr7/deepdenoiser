@@ -4,13 +4,15 @@ import * as fs from "expo-file-system";
 import { acquireBackgroundProcessing, type BackgroundRelease } from "@/src/scripts/backgroundProcessing";
 import { trackAppEvent } from "@/src/scripts/analytics";
 import { getEngine } from "@/src/scripts/models/runtime";
-import { getModel, type ModelId } from "@/src/scripts/models/registry";
+import { chooseAutoModel } from "./models/autoSelect";
+import { isModelAvailable } from "./models/storage";
+import { MODEL_IDS, getModel, type ModelId } from "@/src/scripts/models/registry";
 import { isVideoFile } from "@/src/scripts/mediaFormats";
 import { buildCacheKey, buildDecodeKey, buildDenoiseKey, lookupCachedOutput, lookupDecodedPCM, lookupDenoisedPCM, placeOutput, stagePcmPath, storeCachedOutput, storeDecodedPCM, storeDenoisedPCM } from "@/src/scripts/denoiseCache";
 import { alignFloatPCMToSampleCount, convertFloatPCMToInt16PCM, decodeToPCMFile, mergeAudioVideo, PCMtoWav, readPCMChunks, sanitizeFileName, writeFloatPCMChunk } from "@/src/scripts/formatHandler";
 import type { SilenceTrimSettings } from "@/src/scripts/silenceTrim";
 export interface ProcessingOptions {
-  selectedModelId: ModelId;
+  selectedModelId: ModelId | "auto";
   strength: number;
   equalizer?: readonly number[];
   classicalNoiseRms?: number;
@@ -22,6 +24,7 @@ export interface ProcessingCallbacks {
   onStage?: (value: string) => void;
   onEta?: (value: string | null) => void;
   signal?: AbortSignal;
+  onModelSelected?: (id: ModelId) => void;
 }
 const AV_SYNC_CACHE_TAG = ":avsync5-strength";
 const PCM_CHUNK_SECONDS = 2;
@@ -29,7 +32,7 @@ function timeHandler(seconds: number) {
   const h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60), sec = Math.floor(seconds % 60);
   return h ? `${h}h:${m}m:${sec}s` : m ? `${m}m:${sec}s` : `${sec}s`;
 }
-export async function processRecording(originalFile: fs.File, filename: string, options: ProcessingOptions, callbacks: ProcessingCallbacks = {}): Promise<{file: fs.File; seconds: number}> {
+export async function processRecording(originalFile: fs.File, filename: string, options: ProcessingOptions, callbacks: ProcessingCallbacks = {}): Promise<{file: fs.File; seconds: number; modelId: ModelId}> {
     const checkCancelled = () => {
       if (callbacks.signal?.aborted) {
         const error = new Error("Processing cancelled");
@@ -38,7 +41,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
       }
     };
     checkCancelled();
-    const { selectedModelId, strength, silenceTrim, normalize } = options;
+    const { strength, silenceTrim, normalize } = options;
     const eq = options.equalizer ?? FLAT_EQ;
     const eqKey = ":eq:" + eq.join(",") + ":gate:" + (options.classicalNoiseRms ?? 0);
     const isFileTypeVideo = isVideoFile(filename, originalFile.type);
@@ -51,24 +54,6 @@ export async function processRecording(originalFile: fs.File, filename: string, 
     const effectiveSilenceTrim: SilenceTrimSettings = isFileTypeVideo
       ? { ...silenceTrim, enabled: false }
       : silenceTrim;
-
-    // Reuse a previously denoised result for the same input + settings
-    // instead of re-running the whole pipeline from scratch.
-    const cacheKey =
-      buildCacheKey(originalFile, {
-        strength,
-        modelId: selectedModelId,
-        normalize,
-        silenceTrim: effectiveSilenceTrim,
-      }) + AV_SYNC_CACHE_TAG + eqKey;
-    try {
-      const cached = await lookupCachedOutput(cacheKey);
-      if (cached) {
-        return {file: cached, seconds: 0};
-      }
-    } catch (err) {
-      console.warn("Denoise cache lookup failed, proceeding fresh:", err);
-    }
 
     checkCancelled();
     setProgress(0);
@@ -111,6 +96,40 @@ export async function processRecording(originalFile: fs.File, filename: string, 
           console.warn("Failed to store decoded PCM cache:", err);
         }
       }
+      checkCancelled();
+      let selectedModelId: ModelId;
+      if (options.selectedModelId === "auto") {
+        setProgressText("Selecting AI engine...");
+        const installed: ModelId[] = [];
+        for (const id of MODEL_IDS) {
+          checkCancelled();
+          if (await isModelAvailable(id)) installed.push(id);
+        }
+        selectedModelId = chooseAutoModel(sampleRate, installed);
+      } else {
+        selectedModelId = options.selectedModelId;
+      }
+      checkCancelled();
+      callbacks.onModelSelected?.(selectedModelId);
+      // Reuse a previously denoised result for the same input + settings
+      // instead of re-running the whole pipeline from scratch.
+      const cacheKey =
+        buildCacheKey(originalFile, {
+          strength,
+          modelId: selectedModelId,
+          normalize,
+          silenceTrim: effectiveSilenceTrim,
+        }) + AV_SYNC_CACHE_TAG + eqKey;
+      try {
+        const cached = await lookupCachedOutput(cacheKey);
+        if (cached) {
+          return {file: cached, seconds: 0, modelId: selectedModelId};
+        }
+      } catch (err) {
+        console.warn("Denoise cache lookup failed, proceeding fresh:", err);
+      }
+
+
       checkCancelled();
       const totalSamples = pcmFile.size / 2;
 
@@ -377,7 +396,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
         duration: duration,
         file_type: isFileTypeVideo ? "video" : "audio",
       });
-      return {file: outputFile, seconds: duration};
+      return {file: outputFile, seconds: duration, modelId: selectedModelId};
     } finally {
       for (const file of temporary) {
         try { if (file.exists) file.delete(); } catch { /* temporary cleanup */ }
