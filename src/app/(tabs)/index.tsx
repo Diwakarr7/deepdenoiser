@@ -15,6 +15,9 @@ import Feather from "@expo/vector-icons/Feather";
 import * as DocumentPicker from "expo-document-picker";
 import * as fs from "expo-file-system";
 import { useRouter } from "expo-router";
+import ModelPicker from "@/src/components/ModelPicker";
+import SettingsSidebar from "@/src/components/SettingsSidebar";
+import { getModel } from "@/src/scripts/models/registry";
 import { useIncomingShare } from "expo-sharing";
 import { Host, LoadingIndicator } from "@expo/ui/jetpack-compose";
 import React, { useEffect, useRef, useState } from "react";
@@ -38,6 +41,8 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const [library, setLibrary] = useState<{uri: string; name: string; type: "Audio" | "Video"}[]>([]);
   const [search, setSearch] = useState("");
+  const [showModels, setShowModels] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [tempFile, setTempFile] = useState<{
     uri: string;
     name: string;
@@ -190,6 +195,7 @@ export default function HomeScreen() {
       {/* Clean Top Bar: Title */}
       <View style={styles.topAppBar}>
         <Text style={styles.appTitle}>DeepDenoiser</Text>
+        <TouchableOpacity accessibilityLabel="Settings" onPress={() => setShowSettings(true)}><Feather name="settings" size={24} color={theme.COLORS.text}/></TouchableOpacity>
       </View>
 
       <View style={{flex: 1, flexDirection: width >= 800 ? "row" : "column"}}>
@@ -198,7 +204,8 @@ export default function HomeScreen() {
         <TouchableOpacity style={styles.card} onPress={() => router.push("/recording")}><Feather name="mic" size={18} color={theme.COLORS.primary}/><Text style={styles.cardTitle}>Record audio</Text></TouchableOpacity>
         <Text style={styles.cardSubtitle}>Share audio or video to DeepDenoiser from any app.</Text>
         <TextInput value={search} onChangeText={setSearch} placeholder="Search recordings" placeholderTextColor={theme.COLORS.subtext} style={{color: theme.COLORS.text, padding: 10, backgroundColor: theme.COLORS.surfaceContainer, borderRadius: 12}} />
-        <ScrollView>{library.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map((item, index) => <TouchableOpacity key={`${item.uri}-${index}`} onPress={() => setTempFile(item)} style={[styles.card, {marginBottom: 6, borderColor: tempFile?.uri === item.uri ? theme.COLORS.primary : theme.COLORS.border}]}><Text numberOfLines={1} style={[styles.cardTitle, {flex: 1}]}>{item.name}</Text></TouchableOpacity>)}</ScrollView>
+        <Text style={styles.cardSubtitle}>{library.length} recordings</Text>
+        <ScrollView contentContainerStyle={{paddingBottom: 80}}>{library.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map((item, index) => <TouchableOpacity key={`${item.uri}-${index}`} onPress={() => setTempFile(item)} style={[styles.card, {marginBottom: 6, borderColor: tempFile?.uri === item.uri ? theme.COLORS.primary : theme.COLORS.border}]}><Feather name={item.type === "Video" ? "video" : "headphones"} size={22} color={theme.COLORS.primary}/><View style={{flex: 1, gap: 4}}><Text numberOfLines={1} style={styles.cardTitle}>{item.name}</Text><Text style={styles.cardSubtitle}>{item.type} · Original</Text></View></TouchableOpacity>)}</ScrollView>
       </View>
       <ScrollView style={{flex: 1}}
         contentContainerStyle={styles.scrollContent}
@@ -269,7 +276,7 @@ export default function HomeScreen() {
           ) : (
             <View style={styles.previewContainer}>
               <View style={styles.previewHeader}>
-                <Text style={styles.previewTitle} numberOfLines={1}>Original · {tempFile.type}</Text>
+                <Text style={styles.previewTitle} numberOfLines={1}>{tempFile.name}</Text>
                 <TouchableOpacity
                   onPress={() => setTempFile(null)}
                   style={styles.changeBtn}
@@ -284,6 +291,21 @@ export default function HomeScreen() {
                 ) : (
                   <AudioPlayer uri={tempFile.uri} name={tempFile.name} />
                 )}
+              </View>
+              <View style={styles.configCard}>
+                <Text style={styles.configHeaderTitle}>AI enhancement</Text>
+                <TouchableOpacity style={styles.card} onPress={() => setShowModels(true)}>
+                  <Feather name="cpu" size={22} color={theme.COLORS.primary}/>
+                  <View style={styles.cardBody}>
+                    <Text style={styles.cardTitle}>{getModel(settings?.selectedModel ?? "deepfilternet3").name}</Text>
+                    <Text style={styles.cardSubtitle}>Choose or download an on-device AI model</Text>
+                  </View>
+                  <Feather name="chevron-right" size={20} color={theme.COLORS.subtext}/>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.card} onPress={() => setShowSettings(true)}>
+                  <Feather name="sliders" size={20} color={theme.COLORS.primary}/>
+                  <View style={styles.cardBody}><Text style={styles.cardTitle}>Export options</Text><Text style={styles.cardSubtitle}>{audioFormatLabel} · {saveDirName ?? "System Media Gallery"}</Text></View>
+                </TouchableOpacity>
               </View>
             </View>
           )}
@@ -315,6 +337,8 @@ export default function HomeScreen() {
         </View>
       )}
 
+      <ModelPicker visible={showModels} onClose={() => { setShowModels(false); void refreshState(); }}/>
+      <SettingsSidebar visible={showSettings} onClose={() => { setShowSettings(false); void refreshState(); }}/>
       <ErrorModal
         visible={isErrorModalVisible}
         error={error}
