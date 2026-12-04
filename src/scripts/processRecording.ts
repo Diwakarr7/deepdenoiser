@@ -7,10 +7,9 @@ import { isVideoFile } from "@/src/scripts/mediaFormats";
 import { buildCacheKey, buildDecodeKey, buildDenoiseKey, lookupCachedOutput, lookupDecodedPCM, lookupDenoisedPCM, placeOutput, stagePcmPath, storeCachedOutput, storeDecodedPCM, storeDenoisedPCM } from "@/src/scripts/denoiseCache";
 import { alignFloatPCMToSampleCount, convertFloatPCMToInt16PCM, decodeToPCMFile, mergeAudioVideo, PCMtoWav, readPCMChunks, sanitizeFileName, writeFloatPCMChunk } from "@/src/scripts/formatHandler";
 import type { SilenceTrimSettings } from "@/src/scripts/silenceTrim";
-import { DEFAULT_STRENGTH } from "@/src/scripts/models/strength";
 export interface ProcessingOptions {
   selectedModelId: ModelId;
-  strength: typeof DEFAULT_STRENGTH;
+  strength: number;
   silenceTrim: SilenceTrimSettings;
   normalize: {toggle: boolean; targetRMS: number; maxPeakDb: number};
 }
@@ -19,7 +18,7 @@ export interface ProcessingCallbacks {
   onStage?: (value: string) => void;
   onEta?: (value: string | null) => void;
 }
-const AV_SYNC_CACHE_TAG = ":avsync4-safe16-offset";
+const AV_SYNC_CACHE_TAG = ":avsync5-strength";
 const PCM_CHUNK_SECONDS = 2;
 function timeHandler(seconds: number) {
   const h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60), sec = Math.floor(seconds % 60);
@@ -208,7 +207,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
 
             // The engine consumes whole model chunks and returns exactly as
             // many samples as it was given, so the leftover tail carries over.
-            const streamStep = await engine.denoiseStream(combined);
+            const streamStep = await engine.denoiseStream(combined, { strength });
             expectedSamplesAtModelRate += chunk.length;
             inputBuffer = streamStep.rest;
 
@@ -248,7 +247,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
 
         // Always flush, even with no carry-over: a one-hop-delayed model still
         // owes the last hop's output before the PCM file is complete.
-        const finalStep = await engine.denoiseFinal(inputBuffer);
+        const finalStep = await engine.denoiseFinal(inputBuffer, { strength });
         let finalFrame = finalStep.pcm;
         if (outputSamplesSkipped < alignmentDelay) {
           const skip = Math.min(alignmentDelay - outputSamplesSkipped, finalFrame.length);
