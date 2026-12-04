@@ -2,7 +2,8 @@ import * as theme from "@/src/constants/theme";
 import Feather from "@expo/vector-icons/Feather";
 import { useFocusEffect } from "expo-router";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import React, { useCallback, useEffect, useRef } from "react";
+import { loadWaveform } from "@/src/scripts/waveform";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -34,6 +35,14 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ uri, name }) => {
   const isSeeking = useSharedValue(false);
   const isSeekingRef = useRef(false);
   const styles = useStyles(makeStyles);
+  const [peaks, setPeaks] = useState<number[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadWaveform(uri, 64, controller.signal).then(values => {
+      if (!controller.signal.aborted) setPeaks(values);
+    }).catch(error => { if (!controller.signal.aborted) console.warn("Waveform unavailable", error); });
+    return () => controller.abort();
+  }, [uri]);
 
   const handleSeek = useCallback((value: number) => {
     if (player && status.duration > 0) {
@@ -156,6 +165,7 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ uri, name }) => {
               style={styles.trackContainer}
               onLayout={(e) => { trackWidth.value = e.nativeEvent.layout.width; }}
             >
+              {peaks.length > 0 && <View pointerEvents="none" style={{flexDirection: "row", alignItems: "center", height: 52, gap: 2}}>{peaks.map((peak, i) => <View key={i} style={{flex: 1, borderRadius: 2, height: Math.max(2, peak * 50), backgroundColor: i / peaks.length <= status.currentTime / Math.max(status.duration, 0.001) ? theme.COLORS.primary : theme.COLORS.subtext}}/>)}</View>}
               <View style={styles.track}>
                 <Animated.View style={[styles.progressFill, animatedProgressStyle]} />
               </View>
@@ -218,7 +228,7 @@ const makeStyles = () => StyleSheet.create({
     letterSpacing: 0.5,
   },
   trackContainer: {
-    height: 24,
+    minHeight: 64,
     justifyContent: 'center',
   },
   track: {
