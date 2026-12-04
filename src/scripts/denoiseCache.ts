@@ -1,5 +1,5 @@
 import metadata from "@/assets/model/model_metadata.json";
-import { copyFile, getFileSize } from "@/modules/AudioProcessorModule";
+import { copyFile } from "@/modules/AudioProcessorModule";
 import * as fs from "expo-file-system";
 import { sanitizeFileName } from "./formatHandler";
 
@@ -88,26 +88,18 @@ export async function importToDocuments(
 ): Promise<fs.File> {
   const safe = sanitizeFileName(name || "import");
   const destName = name && name.trim().length > 0 ? safe : `import_${Date.now()}`;
-  const dest = new fs.File(importsDir(), destName);
-
+  const directory = importsDir();
+  let dest = new fs.File(directory, destName);
   const normalizedSource = normalizeFileUri(sourceUri);
-
-  if (dest.exists) {
-    try {
-      const sourceSize = await getFileSize(normalizedSource);
-      if (sourceSize >= 0 && dest.size === sourceSize) {
-        // Same file re-imported — reuse the existing copy so its mtime (and
-        // therefore the denoise cache key) stays stable.
-        return dest;
-      }
-    } catch {
-      // Cannot read the source size — fall through and re-copy.
-    }
-    try {
-      dest.delete();
-    } catch {
-      // Ignore; copyFile overwrites the existing file in place anyway.
-    }
+  if (normalizedSource === dest.uri && dest.exists) return dest;
+  // Never overwrite another recording merely because its filename matches.
+  const dot = destName.lastIndexOf(".");
+  const stem = dot > 0 ? destName.slice(0, dot) : destName;
+  const ext = dot > 0 ? destName.slice(dot) : "";
+  let suffix = 2;
+  while (dest.exists) {
+    dest = new fs.File(directory, `${stem} (${suffix++})${ext}`);
+    if (normalizedSource === dest.uri) return dest;
   }
 
   try {
@@ -398,7 +390,7 @@ export async function storeDecodedPCM(
 
   const target = new fs.File(
     intermediatesDir(),
-    `${sanitizeFileName(key.slice(0, 16))}_dec.pcm`,
+    stagePcmPath("stage_dec"),
   );
   if (target.exists) target.delete();
   await file.copy(target, { overwrite: true });
@@ -439,7 +431,7 @@ export async function storeDenoisedPCM(key: string, file: fs.File): Promise<void
 
   const target = new fs.File(
     intermediatesDir(),
-    `${sanitizeFileName(key.slice(0, 16))}_den.pcm`,
+    stagePcmPath("stage_dn"),
   );
   if (target.exists) target.delete();
   await file.copy(target, { overwrite: true });
