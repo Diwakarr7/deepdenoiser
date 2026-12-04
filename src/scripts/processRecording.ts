@@ -1,3 +1,4 @@
+import { createNoiseGate } from "./classicalNoise";
 import { createEqualizer, FLAT_EQ } from "./equalizer";
 import * as fs from "expo-file-system";
 import { acquireBackgroundProcessing, type BackgroundRelease } from "@/src/scripts/backgroundProcessing";
@@ -12,6 +13,7 @@ export interface ProcessingOptions {
   selectedModelId: ModelId;
   strength: number;
   equalizer?: readonly number[];
+  classicalNoiseRms?: number;
   silenceTrim: SilenceTrimSettings;
   normalize: {toggle: boolean; targetRMS: number; maxPeakDb: number};
 }
@@ -38,7 +40,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
     checkCancelled();
     const { selectedModelId, strength, silenceTrim, normalize } = options;
     const eq = options.equalizer ?? FLAT_EQ;
-    const eqKey = ":eq:" + eq.join(",");
+    const eqKey = ":eq:" + eq.join(",") + ":gate:" + (options.classicalNoiseRms ?? 0);
     const isFileTypeVideo = isVideoFile(filename, originalFile.type);
     const setProgress = callbacks.onProgress ?? (() => {});
     const setProgressText = callbacks.onStage ?? (() => {});
@@ -185,6 +187,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
         const targetRate = engine.sampleRate;
         denoisedRate = targetRate;
         const applyEQ = createEqualizer(targetRate, eq);
+        const gate = options.classicalNoiseRms ? createNoiseGate(targetRate, options.classicalNoiseRms, strength) : (samples: Float32Array) => samples;
         // Models impose an algorithmic delay; trim it once so the written PCM
         // lines up with the source instead of drifting ahead of the video.
         const alignmentDelay = engine.alignmentDelaySamples;
@@ -242,7 +245,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
             }
 
             if (finalOutputChunk.length > 0) {
-              await writeFloatPCMChunk(denoisedPcmFile, applyEQ(finalOutputChunk), !firstWrite);
+              await writeFloatPCMChunk(denoisedPcmFile, applyEQ(gate(finalOutputChunk)), !firstWrite);
               firstWrite = false;
             }
 
@@ -275,7 +278,7 @@ export async function processRecording(originalFile: fs.File, filename: string, 
           finalFrame = finalFrame.subarray(skip);
         }
         if (finalFrame.length > 0) {
-          await writeFloatPCMChunk(denoisedPcmFile, applyEQ(finalFrame), !firstWrite);
+          await writeFloatPCMChunk(denoisedPcmFile, applyEQ(gate(finalFrame)), !firstWrite);
         }
 
         // Startup latency has already been removed above. Keep the stream head
