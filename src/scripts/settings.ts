@@ -17,6 +17,7 @@ export interface AppSettings {
   lastUsedModel: string;
   modelConsentAsked: boolean;
   saveDirectoryUri: string | null;
+  exportFolderLayout: "single" | "organized";
   /** Preferred microphone device id; null means the system default. */
   preferredMicDeviceId?: string | null;
   /** Format used when saving audio to the device. */
@@ -48,6 +49,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   lastUsedModel: "deepfilternet3",
   modelConsentAsked: false,
   saveDirectoryUri: null,
+  exportFolderLayout: "single",
   preferredMicDeviceId: null,
   exportFormat: "wav",
   mp3Bitrate: 128,
