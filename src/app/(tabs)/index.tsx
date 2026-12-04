@@ -82,37 +82,25 @@ export default function HomeScreen() {
       return;
     }
 
-    const payload = resolvedSharedPayloads[0];
-    if (!payload?.contentUri) {
-      shareHandledRef.current = true;
-      return;
-    }
-
     shareHandledRef.current = true;
     (async () => {
       try {
         setIsLoading(true);
-        const imported = await importToDocuments(
-          payload.contentUri!,
-          payload.originalName ?? "shared_file",
-          payload.value,
-        );
-        clearSharedPayloads();
-        router.push({
-          pathname: "/processing/process",
-          params: {
-            fileuri: encodeURIComponent(imported.uri),
-            filename: encodeURIComponent(payload.originalName ?? "shared_file"),
-          },
-        });
+        for (const payload of resolvedSharedPayloads) {
+          if (!payload.contentUri) continue;
+          const name = payload.originalName ?? "shared_file";
+          const imported = await importToDocuments(payload.contentUri, name, payload.value);
+          const item = {uri: imported.uri, name: imported.name, type: isVideoFile(name) ? "Video" as const : "Audio" as const};
+          setLibrary(previous => Array.from(new Map([...previous, item].map(entry => [entry.uri, entry])).values()));
+          setTempFile(item);
+        }
       } catch (copyErr) {
-        setIsLoading(false);
-        const err =
-          copyErr instanceof Error ? copyErr : new Error(String(copyErr));
-        console.error("Failed to import shared file:", err);
-        setError(err);
+        setError(copyErr instanceof Error ? copyErr : new Error(String(copyErr)));
         setIsErrorModalVisible(true);
+      } finally {
+        setIsLoading(false);
         clearSharedPayloads();
+        shareHandledRef.current = false;
       }
     })();
   }, [resolvedSharedPayloads, isShareResolving, shareError, clearSharedPayloads, router]);
@@ -156,11 +144,13 @@ export default function HomeScreen() {
         } catch {
           // ignore
         }
-        added.push({
+        const item = {
           uri: imported.uri,
-          name: asset.name,
-          type: isVideoFile(asset.name, asset.mimeType) ? "Video" : "Audio",
-        });
+          name: imported.name,
+          type: isVideoFile(asset.name, asset.mimeType) ? "Video" as const : "Audio" as const,
+        };
+        added.push(item);
+        setLibrary(previous => Array.from(new Map([...previous, item].map(entry => [entry.uri, entry])).values()));
         }
         setLibrary(previous => Array.from(new Map([...previous, ...added].map(item => [item.uri, item])).values()));
         if (added.length) setTempFile(added[0]);
