@@ -99,6 +99,7 @@ export default function ProcessScreen() {
   const [progress, setProgress] = useState(0);
   const [progressText, setProgressText] = useState("");
   const [denoisedFile, setDenoisedFile] = useState<fs.File | null>(null);
+  const [listenOriginal, setListenOriginal] = useState(false);
   const [eta, setEta] = useState<string | null>(null);
   const [processingTime, setProcessingTime] = useState(0);
   const [strength, setStrength] = useState(DEFAULT_STRENGTH);
@@ -196,6 +197,7 @@ export default function ProcessScreen() {
     try {
       const cached = await lookupCachedOutput(cacheKey);
       if (cached) {
+        setListenOriginal(false);
         setDenoisedFile(cached);
         setProcessingTime(0);
         return;
@@ -209,6 +211,7 @@ export default function ProcessScreen() {
     setProgressText("Initializing...");
     setEta(null);
     setDenoisedFile(null);
+    setListenOriginal(false);
     // One shared foreground service for every in-flight pass. Released in the
     // finally block below, so leaving the app mid-denoise keeps the JS thread
     // alive until the output is cached and written.
@@ -563,16 +566,32 @@ export default function ProcessScreen() {
       >
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
-            <Feather name="file" size={16} color={theme.COLORS.subtext} />
-            <Text style={styles.sectionTitle}>Original File</Text>
+            <Feather name="headphones" size={16} color={theme.COLORS.subtext} />
+            <Text style={styles.sectionTitle}>Compare recordings</Text>
+          </View>
+          <View style={{flexDirection: "row", gap: 8, marginBottom: 12}}>
+            {([true, false] as const).map(original => {
+              const selected = original ? !denoisedFile || listenOriginal : !!denoisedFile && !listenOriginal;
+              return <TouchableOpacity key={String(original)} accessibilityRole="button"
+                accessibilityState={{selected, disabled: !original && !denoisedFile}}
+                disabled={!original && !denoisedFile}
+                onPress={() => setListenOriginal(original)}
+                style={{flex: 1, padding: 12, alignItems: "center", borderRadius: 12, borderWidth: 1,
+                  borderColor: selected ? theme.COLORS.primary : theme.COLORS.border,
+                  backgroundColor: selected ? theme.COLORS.primaryContainer : theme.COLORS.surfaceContainer,
+                  opacity: !original && !denoisedFile ? 0.5 : 1}}>
+                <Text style={{color: selected ? theme.COLORS.onPrimaryContainer : theme.COLORS.text, fontWeight: "700"}}>{original ? "Original" : "Cleaned"}</Text>
+              </TouchableOpacity>;
+            })}
           </View>
           <View style={styles.playerWrapper}>
-            {originalFile &&
-              (isFileTypeVideo ? (
-                <VideoPlayer uri={originalFile.uri} name={filename} />
-              ) : (
-                <AudioPlayer uri={originalFile.uri} name={filename} />
-              ))}
+            {(() => {
+              const file = denoisedFile && !listenOriginal ? denoisedFile : originalFile;
+              if (!file) return null;
+              return isFileTypeVideo
+                ? <VideoPlayer key={file.uri} uri={file.uri} name={file.name} />
+                : <AudioPlayer key={file.uri} uri={file.uri} name={file.name} />;
+            })()}
           </View>
         </View>
 
@@ -627,18 +646,10 @@ export default function ProcessScreen() {
               </View>
             </View>
 
-            <View style={styles.playerWrapper}>
-              {isFileTypeVideo ? (
-                <VideoPlayer uri={denoisedFile.uri} name={denoisedFile.name} />
-              ) : (
-                <AudioPlayer uri={denoisedFile.uri} name={denoisedFile.name} />
-              )}
-            </View>
-
             <View style={styles.resultActions}>
               <SaveButton
                 file={denoisedFile}
-                label="Save to Gallery"
+                label="Save cleaned"
                 saveCategory={{
                   kind: "Denoised",
                   media: isFileTypeVideo ? "Video" : "Audio",
